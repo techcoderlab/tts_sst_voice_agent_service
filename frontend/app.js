@@ -22,8 +22,6 @@ document.addEventListener("DOMContentLoaded", () => {
     currentReplyAudio: null,
     currentFillerAudio: null,
     processingTimeout: null,
-    agentAudioContext: null,
-    agentAnalyser: null,
     agentAnimFrameId: null,
   };
 
@@ -49,6 +47,11 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       orb.addEventListener("click", handleOrbClick);
+      orb.addEventListener("touchstart", (e) => {
+        // Use touchstart for faster response on mobile
+        handleOrbClick(e);
+      }, { passive: true });
+
       endCallBtn.style.display = "none"; // Hide old button
 
       orb.style.pointerEvents = "auto";
@@ -79,17 +82,31 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // --- 💥 NEW, CORRECTED Orb Click Handler ---
   /**
-   * Handles all clicks on the main orb.
+   * Handles all clicks/taps on the main orb.
    * - IDLE: Starts the session.
    * - ANY OTHER STATE: Ends the session.
    */
-  function handleOrbClick() {
+  function handleOrbClick(e) {
+    console.log(`[USER-GESTURE-DEBUG-V3] Orb ${e ? e.type : "clicked"} in state: ${state.mode}`);
+
+    // --- MOBILE FIX: Initialize/Resume AudioContext directly in the user gesture handler ---
+    if (!state.audioContext) {
+      try {
+        state.audioContext = new (window.AudioContext ||
+          window.webkitAudioContext)();
+        console.log("[AUDIO] AudioContext initialized.");
+      } catch (err) {
+        console.error("Failed to create AudioContext:", err);
+      }
+    }
+    if (state.audioContext && state.audioContext.state === "suspended") {
+      state.audioContext.resume();
+    }
+
     if (state.mode === "IDLE") {
       startSession();
     } else {
-      // If the state is LISTENING, PROCESSING, or SPEAKING,
-      // any click on the orb will end the session.
-      console.log(`[USER] Orb clicked in ${state.mode} state, ending session.`);
+      console.log(`[USER] Ending session from state: ${state.mode}`);
       endSession();
     }
   }
@@ -122,15 +139,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error(
-          "Browser does not support microphone access or you are in an insecure context (not HTTPS or localhost)."
-        );
+        const errorMsg = "Microphone access blocked: Mobile browsers REQUIRE HTTPS to access the microphone. Please use an HTTPS tunnel (like ngrok) or access from a desktop on localhost.";
+        alert(errorMsg);
+        throw new Error(errorMsg);
       }
       state.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      state.audioContext = new (
-        window.AudioContext || window.webkitAudioContext
-      )();
 
+      // --- MOBILE FIX: Reuse the AudioContext initialized in the click handler ---
+      if (!state.audioContext) {
+        state.audioContext = new (window.AudioContext ||
+          window.webkitAudioContext)();
+      }
       if (state.audioContext.state === "suspended") {
         await state.audioContext.resume();
       }
@@ -541,7 +560,10 @@ document.addEventListener("DOMContentLoaded", () => {
     return new Promise((resolve) => {
       stopAllAudio();
       const audio = new Audio();
-      audio.crossOrigin = "anonymous";
+      // NOTE: Do not set crossOrigin for Blobs as it can cause silence/CORS errors in some browsers
+      if (!(audioSrc instanceof Blob)) {
+        audio.crossOrigin = "anonymous";
+      }
       audio.src =
         audioSrc instanceof Blob ? URL.createObjectURL(audioSrc) : audioSrc;
 
@@ -592,21 +614,27 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function setupAgentVisualizer(audioElement) {
-      if (!state.agentAudioContext) {
-          state.agentAudioContext = new (window.AudioContext || window.webkitAudioContext)();
-          state.agentAnalyser = state.agentAudioContext.createAnalyser();
+      if (!state.audioContext) return;
+      
+      // Ensure context is running
+      if (state.audioContext.state === "suspended") {
+          state.audioContext.resume();
+      }
+
+      if (!state.agentAnalyser) {
+          state.agentAnalyser = state.audioContext.createAnalyser();
           state.agentAnalyser.fftSize = 256;
       }
       
       let source;
       try {
-          source = state.agentAudioContext.createMediaElementSource(audioElement);
+          source = state.audioContext.createMediaElementSource(audioElement);
       } catch (e) {
-          console.warn("Media element already connected", e);
+          console.warn("Media element already connected or visualizer failed", e);
           return;
       }
       source.connect(state.agentAnalyser);
-      state.agentAnalyser.connect(state.agentAudioContext.destination);
+      state.agentAnalyser.connect(state.audioContext.destination);
       
       const dataArray = new Uint8Array(state.agentAnalyser.frequencyBinCount);
       

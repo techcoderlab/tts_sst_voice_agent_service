@@ -106,10 +106,15 @@ class WhisperSTTEngine:
             raise RuntimeError(f"FFmpeg in-memory conversion failed: {e.stderr.decode()}")
 
         # Convert raw byte output to Float32 NumPy array
-        return np.frombuffer(out, np.float32)
+        # 🚀 THE FIX: Use .copy() to ensure the array is writable and owns its memory
+        # to avoid PyTorch "non-writable tensor" warnings and potential double-free crashes.
+        return np.frombuffer(out, np.float32).copy()
 
     def _is_speech_segment_array(self, audio_np: np.ndarray) -> bool:
         """Silero VAD check using in-memory array."""
+        if audio_np.size == 0:
+            return False
+            
         # Convert NumPy to Torch Tensor as expected by Silero
         tensor = torch.from_numpy(audio_np)
         speech_timestamps = self.get_speech_timestamps(tensor, self.vad_model, sampling_rate=self.sample_rate)
@@ -217,6 +222,10 @@ class WhisperSTTEngine:
         try:
             # 1. Decode bytes to NumPy array in memory
             audio_np = self._bytes_to_numpy_array(audio_bytes)
+            
+            if audio_np.size == 0:
+                logging.warning("STT: Decoded audio array is empty.")
+                return ""
 
             # 2. VAD Check directly on array
             if not self._is_speech_segment_array(audio_np):

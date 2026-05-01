@@ -46,6 +46,7 @@ app.add_middleware(
 
 tts_executor = ThreadPoolExecutor(max_workers=settings.MAX_TTS_CONCURRENT_REQUESTS)
 stt_executor = ThreadPoolExecutor(max_workers=settings.MAX_STT_CONCURRENT_REQUESTS)
+stt_lock = asyncio.Lock()
 
 # Payload
 class TTSRequest(BaseModel):
@@ -80,31 +81,33 @@ async def transcribe_audio(audio: UploadFile = File(...)):
     Receives an audio file (WAV, WEBM, MP3) and returns the transcribed text.
     Handles noise filtering and VAD internally.
     """
-    try:
-        # P9 Data Management: Read bytes in memory, pass to service layer
-        audio_bytes = await audio.read()
-        
-        loop = asyncio.get_running_loop()
-        
-        # P4 Performance: Run STT in a separate executor thread 
-        # to prevent blocking the async event loop
-        transcribed_text = await loop.run_in_executor(
-            stt_executor,
-            stt_engine.transcribe_audio_bytes,
-            audio_bytes,
-            audio.filename
-        )
-        
-        return {
-            "status": "success",
-            "filename": audio.filename,
-            "text": transcribed_text
-        }
+    # 🚀 THE FIX: Serialize STT requests to prevent concurrent model access crashes on MPS
+    async with stt_lock:
+        try:
+            # P9 Data Management: Read bytes in memory, pass to service layer
+            audio_bytes = await audio.read()
+            
+            loop = asyncio.get_running_loop()
+            
+            # P4 Performance: Run STT in a separate executor thread 
+            # to prevent blocking the async event loop
+            transcribed_text = await loop.run_in_executor(
+                stt_executor,
+                stt_engine.transcribe_audio_bytes,
+                audio_bytes,
+                audio.filename
+            )
+            
+            return {
+                "status": "success",
+                "filename": audio.filename,
+                "text": transcribed_text
+            }
 
-    except Exception as e:
-        import logging
-        logging.error(f"STT API Error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        except Exception as e:
+            import logging
+            logging.error(f"STT API Error: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/health")
 def health_check():
