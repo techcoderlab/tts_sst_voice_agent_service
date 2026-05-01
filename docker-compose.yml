@@ -1,0 +1,23 @@
+# ─────────────────────────────────────────────────────
+# Module   : docker-compose.yml
+# Layer    : Infrastructure
+# ─────────────────────────────────────────────────────
+version: "3.8"
+
+services:
+  tts-api:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./outputs:/workspace/outputs
+      - ./app:/workspace/app
+      - ./frontend:/workspace/frontend
+      # HuggingFace, Whisper, and Torch cache mounts to avoid re-downloading models
+      - ~/.cache/huggingface:/root/.cache/huggingface
+      - ~/.cache/whisper:/root/.cache/whisper
+      - ~/.cache/torch:/root/.cache/torch
+    environment:
+      - API_PORT=8000
+      - DEVICE=cpu # Forced CPU for Docker on M1
+      - DEFAULT_VOICE=am_adam

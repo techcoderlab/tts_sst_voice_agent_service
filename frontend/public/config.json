@@ -1,0 +1,47 @@
+{
+  "api": {
+    "sttUrl": "/v1/stt/transcribe",
+    "ttsUrl": "/v1/tts/generate"
+  },
+  "vad": {
+    "silenceTimeout_ms": 700,
+    "voiceThreshold": 0.01,
+    "bargeInThreshold": 0.05
+  },
+  "transcription": {
+    "minLength": 2,
+    "ignoredPhrases": ["hmm", "uhm"]
+  },
+  "speech": {
+    "voice": "am_liam,am_fenrir",
+    "speed": 1,
+    "emotion": "neutral",
+    "language": "en",
+    "enhance_voice": true
+  },
+  "ux": {
+    "processing": {
+      "initialDelay_ms": 2500,
+      "fillers": [
+        {
+          "text": "Hmm, just one moment.",
+          "audio": "/sounds/filler-1.mp3"
+        },
+        {
+          "text": "Okay, I'm looking into that for you now.",
+          "audio": "/sounds/filler-2.mp3"
+        },
+        {
+          "text": "Thanks for waiting, I'm just finalizing that.",
+          "audio": "/sounds/filler-3.mp3"
+        }
+      ]
+    },
+    "errors": {
+      "mic": "I'm sorry, I seem to be having trouble accessing your microphone.",
+      "stt": "My apologies, I missed that. Could you please say it again?",
+      "n8n": "I'm having some trouble connecting at the moment. Could you please say it again?",
+      "tts": "There was an error, and I can't speak, but I've displayed my answer for you."
+    }
+  }
+}
